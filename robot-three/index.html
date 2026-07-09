@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transformers · 汽车人</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box }
+        body { overflow:hidden; background:#08080f; font-family:'Segoe UI',Arial,sans-serif }
+        canvas { display:block }
+        #info {
+            position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
+            color:rgba(255,255,255,0.3); font-size:13px; letter-spacing:3px;
+            text-transform:uppercase; background:rgba(0,0,0,0.6);
+            padding:10px 28px; border-radius:30px; border:1px solid rgba(255,255,255,0.06);
+            pointer-events:none; user-select:none; backdrop-filter:blur(6px)
+        }
+    </style>
+</head>
+<body>
+    <div id="info">⚡ 汽车人 · 红蓝渐变 ⚡</div>
+
+    <script type="importmap">{
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }</script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        // ══════════════════════════════════════════════
+        //  1. 场景初始化
+        // ══════════════════════════════════════════════
+        const S = new THREE.Scene();
+        S.background = new THREE.Color(0x08080f);
+
+        const C = new THREE.PerspectiveCamera(30, innerWidth/innerHeight, 0.1, 100);
+        C.position.set(7, 5, 12);
+
+        const R = new THREE.WebGLRenderer({ antialias: true });
+        R.setSize(innerWidth, innerHeight);
+        R.setPixelRatio(Math.min(devicePixelRatio, 2));
+        R.shadowMap.enabled = true;
+        R.shadowMap.type = THREE.PCFSoftShadowMap;
+        R.toneMapping = THREE.ACESFilmicToneMapping;
+        R.toneMappingExposure = 1.3;
+        document.body.appendChild(R.domElement);
+
+        const CT = new OrbitControls(C, R.domElement);
+        Object.assign(CT, {
+            enableDamping: true, dampingFactor: 0.05,
+            autoRotate: true, autoRotateSpeed: 0.8,
+            minDistance: 6, maxDistance: 22,
+            target: new THREE.Vector3(0, 1.2, 0),
+        });
+
+        // ══════════════════════════════════════════════
+        //  2. 后处理
+        // ══════════════════════════════════════════════
+        const CP = new EffectComposer(R);
+        CP.addPass(new RenderPass(S, C));
+        CP.addPass(new UnrealBloomPass(
+            new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.3, 0.15
+        ));
+
+        // ══════════════════════════════════════════════
+        //  3. 灯光
+        // ══════════════════════════════════════════════
+        S.add(new THREE.AmbientLight(0x1a1a3a, 0.5));
+
+        const KL = new THREE.DirectionalLight(0xffeedd, 3);
+        KL.position.set(6, 12, 8);
+        KL.castShadow = true;
+        KL.shadow.mapSize.set(1024, 1024);
+        S.add(KL);
+
+        const FL = new THREE.DirectionalLight(0xff4488, 0.7);
+        FL.position.set(-5, 3, -6);
+        S.add(FL);
+
+        const RL = new THREE.DirectionalLight(0x4488ff, 0.8);
+        RL.position.set(0, -3, -8);
+        S.add(RL);
+
+        const PL = new THREE.PointLight(0xff4466, 3, 10);
+        PL.position.set(0, 4, 0);
+        S.add(PL);
+
+        // ══════════════════════════════════════════════
+        //  4. 地面（镜面感）
+        // ══════════════════════════════════════════════
+        const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 24),
+            new THREE.MeshStandardMaterial({
+                color: 0x08081a, roughness: 0.2, metalness: 0.9,
+                transparent: true, opacity: 0.5,
+            })
+        );
+        floor.rotation.x = -Math.PI/2;
+        floor.position.y = -1.6;
+        floor.receiveShadow = true;
+        S.add(floor);
+
+        const grid = new THREE.GridHelper(14, 24, 0x4488ff, 0x223366);
+        grid.position.y = -1.58;
+        grid.material.transparent = true;
+        grid.material.opacity = 0.1;
+        S.add(grid);
+
+        // ══════════════════════════════════════════════
+        //  5. 材质工具
+        // ══════════════════════════════════════════════
+        const B = new THREE.Color(0x2277ff);
+        const R_ = new THREE.Color(0xff3344);
+        const GR = t => R_.clone().lerp(B, t);
+
+        const M = (t, o = {}) => {
+            const c = GR(t);
+            return new THREE.MeshPhysicalMaterial({
+                color: c, metalness: 0.5, roughness: 0.18,
+                clearcoat: 0.2, clearcoatRoughness: 0.25,
+                emissive: c.clone().multiplyScalar(0.04),
+                emissiveIntensity: 0.15,
+                ...o,
+            });
+        };
+
+        const GM = (c, i = 1) => new THREE.MeshPhysicalMaterial({
+            color: c, emissive: c, emissiveIntensity: i,
+            metalness: 0.9, roughness: 0.08,
+        });
+
+        const AM = new THREE.MeshPhysicalMaterial({
+            color: 0x8899bb, metalness: 0.7, roughness: 0.3,
+        });
+
+        // ══════════════════════════════════════════════
+        //  6. 汽车人构建
+        // ══════════════════════════════════════════════
+        const ROOT = new THREE.Group();
+
+        // ──── 辅助：对称添加 ────
+        const SYM = (fn) => { fn(1); fn(-1); };
+
+        // ──── 动画部件引用 ────
+        const armPivots = [];   // 手臂摆动关节
+        const legPivots = [];   // 腿部摆动关节
+        const forePivots = [];  // 前臂关节
+        const wheels = [];      // 车轮组
+
+        // ──────────────────────────────────────────────
+        //  6a. 腿部（车轮风格）
+        // ──────────────────────────────────────────────
+        SYM(s => {
+            // 大腿摆动关节（位于胯部）
+            const legPivot = new THREE.Group();
+            legPivot.position.set(s*0.5, 0.2, 0.1);
+            ROOT.add(legPivot);
+            legPivots.push(legPivot);
+
+            // 大腿
+            const thigh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.9, 0.6),
+                M(0.7, { metalness: 0.6, clearcoat: 0.3 })
+            );
+            thigh.position.y = -0.35;
+            thigh.rotation.z = s*0.1;
+            thigh.castShadow = true;
+            legPivot.add(thigh);
+
+            // 小腿关节（膝盖）
+            const kneePivot = new THREE.Group();
+            kneePivot.position.set(0, -0.8, 0);
+            legPivot.add(kneePivot);
+            forePivots.push(kneePivot);
+
+            // 膝盖关节球
+            const knee = new THREE.Mesh(
+                new THREE.SphereGeometry(0.2, 12, 12),
+                GM(0x4488ff, 0.5)
+            );
+            knee.position.set(0, 0, 0);
+            kneePivot.add(knee);
+
+            // 小腿
+            const shin = new THREE.Mesh(
+                new THREE.BoxGeometry(0.4, 0.8, 0.5),
+                M(0.8, { metalness: 0.6, clearcoat: 0.2 })
+            );
+            shin.position.set(0, -0.4, 0);
+            shin.rotation.z = s*0.05;
+            shin.castShadow = true;
+            kneePivot.add(shin);
+
+            // 车轮组
+            const wheelGroup = new THREE.Group();
+            wheelGroup.position.set(0, 0.7, 0.42);
+            kneePivot.add(wheelGroup);
+            wheels.push(wheelGroup);
+
+            const wheelMat = new THREE.MeshPhysicalMaterial({
+                color: 0x222233, metalness: 0.4, roughness: 0.7,
+            });
+            const rimMat = new THREE.MeshPhysicalMaterial({
+                color: 0x88aacc, metalness: 0.9, roughness: 0.15,
+            });
+
+            for (let side = -1; side <= 1; side += 2) {
+                const wheel = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.22, 0.07, 8, 16),
+                    wheelMat
+                );
+                wheel.position.set(0, side*0.35, 0);
+                wheel.rotation.x = Math.PI/2;
+                wheelGroup.add(wheel);
+
+                const rim = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.1, 0.1, 0.04, 8),
+                    rimMat
+                );
+                rim.position.set(0, side*0.35, 0.04);
+                wheelGroup.add(rim);
+            }
+
+            // 足部
+            const foot = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.15, 0.7),
+                M(0.85, { metalness: 0.7, clearcoat: 0.4 })
+            );
+            foot.position.set(0, -0.82, 0.05);
+            foot.rotation.z = s*0.08;
+            foot.castShadow = true;
+            kneePivot.add(foot);
+        });
+
+        // ──────────────────────────────────────────────
+        //  6b. 腰部 / 胯部
+        // ──────────────────────────────────────────────
+        const hip = new THREE.Mesh(
+            new THREE.BoxGeometry(1.3, 0.35, 0.8),
+            M(0.5, { metalness: 0.5, clearcoat: 0.2 })
+        );
+        hip.position.y = 0.3;
+        hip.castShadow = true;
+        ROOT.add(hip);
+
+        // 腰部护板
+        SYM(s => {
+            const skirt = new THREE.Mesh(
+                new THREE.BoxGeometry(0.15, 0.3, 0.5),
+                M(0.55, { metalness: 0.7, roughness: 0.15 })
+            );
+            skirt.position.set(s*0.75, 0.15, 0);
+            skirt.rotation.z = s*0.15;
+            ROOT.add(skirt);
+        });
+
+        // ──────────────────────────────────────────────
+        //  6c. 躯干（核心车身）
+        // ──────────────────────────────────────────────
+        const torso = new THREE.Mesh(
+            new THREE.BoxGeometry(1.8, 1.6, 1.0),
+            M(0.35, { metalness: 0.6, clearcoat: 0.4, emissiveIntensity: 0.2 })
+        );
+        torso.position.y = 1.3;
+        torso.castShadow = true;
+        ROOT.add(torso);
+
+        // 胸部装甲
+        SYM(s => {
+            const plate = new THREE.Mesh(
+                new THREE.BoxGeometry(0.7, 0.9, 0.12),
+                M(0.3, { metalness: 0.8, roughness: 0.1, clearcoat: 0.5 })
+            );
+            plate.position.set(s*0.5, 1.5, 0.52);
+            ROOT.add(plate);
+        });
+
+        // 胸部中央 — 汽车人标志形状（菱形核心）
+        const coreMat = GM(0x4488ff, 1.8);
+        const core = new THREE.Mesh(new THREE.CircleGeometry(0.25, 6), coreMat);
+        core.position.set(0, 1.3, 0.56);
+        ROOT.add(core);
+
+        // 核心外框
+        const coreRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.28, 0.38, 6),
+            new THREE.MeshPhysicalMaterial({
+                color: 0x88ccff, emissive: 0x4488ff, emissiveIntensity: 0.6,
+                metalness: 0.8, roughness: 0.1, side: THREE.DoubleSide,
+                transparent: true, opacity: 0.8,
+            })
+        );
+        coreRing.position.set(0, 1.3, 0.57);
+        ROOT.add(coreRing);
+
+        // 胸口散热格栅
+        for (let i = -2; i <= 2; i++) {
+            const vent = new THREE.Mesh(
+                new THREE.BoxGeometry(0.04, 0.8, 0.04),
+                new THREE.MeshPhysicalMaterial({
+                    color: 0x445566, metalness: 0.9, roughness: 0.3,
+                    emissive: 0x2244aa, emissiveIntensity: 0.1,
+                })
+            );
+            vent.position.set(i*0.22, 1.0, 0.52);
+            ROOT.add(vent);
+        }
+
+        // ──────────────────────────────────────────────
+        //  6d. 肩膀（车头灯风格）
+        // ──────────────────────────────────────────────
+        SYM(s => {
+            // 肩甲（固定在身体上）
+            const shoulder = new THREE.Mesh(
+                new THREE.BoxGeometry(0.7, 0.4, 0.6),
+                M(0.45, { metalness: 0.7, clearcoat: 0.5, emissiveIntensity: 0.25 })
+            );
+            shoulder.position.set(s*1.25, 2.1, 0);
+            shoulder.rotation.z = s*0.2;
+            shoulder.castShadow = true;
+            ROOT.add(shoulder);
+
+            // 肩灯
+            const light = new THREE.Mesh(
+                new THREE.SphereGeometry(0.1, 10, 10),
+                GM(0x4488ff, 1.2)
+            );
+            light.position.set(s*1.25, 2.2, 0.35);
+            ROOT.add(light);
+
+            // 手臂摆动关节（位于肩部）
+            const armPivot = new THREE.Group();
+            armPivot.position.set(s*1.25, 1.9, 0);
+            ROOT.add(armPivot);
+            armPivots.push(armPivot);
+
+            // 上臂
+            const bicep = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.22, 0.28, 0.8),
+                M(0.55, { metalness: 0.5, clearcoat: 0.2 })
+            );
+            bicep.position.set(0, -0.4, 0.05);
+            bicep.rotation.set(0.15, 0, s*0.1);
+            bicep.castShadow = true;
+            armPivot.add(bicep);
+
+            // 肘关节
+            const elbow = new THREE.Mesh(
+                new THREE.SphereGeometry(0.16, 10, 10),
+                GM(0x4488ff, 0.4)
+            );
+            elbow.position.set(0, -0.8, 0.1);
+            armPivot.add(elbow);
+
+            // 前臂
+            const forearm = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.2, 0.7),
+                M(0.7, { metalness: 0.6, clearcoat: 0.3 })
+            );
+            forearm.position.set(0, -1.15, 0.15);
+            forearm.rotation.set(0.2, 0, s*0.05);
+            forearm.castShadow = true;
+            armPivot.add(forearm);
+
+            // 手部
+            const hand = new THREE.Mesh(
+                new THREE.BoxGeometry(0.12, 0.12, 0.25),
+                GM(0x4488ff, 0.5)
+            );
+            hand.position.set(0, -1.5, 0.25);
+            armPivot.add(hand);
+
+            // 手指
+            for (let f = -1; f <= 1; f++) {
+                const finger = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.03, 0.03, 0.12),
+                    AM
+                );
+                finger.position.set(f*0.05, -1.52, 0.38);
+                armPivot.add(finger);
+            }
+        });
+
+        // ──────────────────────────────────────────────
+        //  6e. 头部（汽车人风格头盔）
+        // ──────────────────────────────────────────────
+        const head = new THREE.Mesh(
+            new THREE.BoxGeometry(0.9, 0.9, 0.8),
+            M(0.1, { metalness: 0.8, clearcoat: 0.6, emissiveIntensity: 0.2 })
+        );
+        head.position.y = 2.6;
+        head.castShadow = true;
+        ROOT.add(head);
+
+        // 头盔顶部
+        const crest = new THREE.Mesh(
+            new THREE.BoxGeometry(0.5, 0.12, 0.3),
+            M(0.05, { metalness: 0.9, roughness: 0.08, clearcoat: 0.7 })
+        );
+        crest.position.set(0, 3.05, 0);
+        ROOT.add(crest);
+
+        // 面罩（蓝色发光）
+        const visor = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 0.25, 0.05),
+            new THREE.MeshPhysicalMaterial({
+                color: 0x88ddff, emissive: 0x4488ff, emissiveIntensity: 1.5,
+                metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.9,
+            })
+        );
+        visor.position.set(0, 2.65, 0.42);
+        ROOT.add(visor);
+
+        // 眼部（点状）
+        [0.18, -0.18].forEach(x => {
+            const eye = new THREE.Mesh(
+                new THREE.SphereGeometry(0.04, 8, 8),
+                GM(0x88ddff, 2.0)
+            );
+            eye.position.set(x, 2.7, 0.44);
+            ROOT.add(eye);
+        });
+
+        // 头部两侧（耳部/天线座）
+        SYM(s => {
+            const ear = new THREE.Mesh(
+                new THREE.BoxGeometry(0.12, 0.25, 0.15),
+                M(0.15, { metalness: 0.8, clearcoat: 0.4 })
+            );
+            ear.position.set(s*0.52, 2.6, 0);
+            ROOT.add(ear);
+
+            // 天线
+            const ant = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.015, 0.02, 0.4),
+                GM(0x88ccff, 0.6)
+            );
+            ant.position.set(s*0.52, 2.9, 0);
+            ROOT.add(ant);
+
+            const tip = new THREE.Mesh(
+                new THREE.SphereGeometry(0.04, 8, 8),
+                GM(0x88ddff, 1.0)
+            );
+            tip.position.set(s*0.52, 3.1, 0);
+            ROOT.add(tip);
+        });
+
+        // ──────────────────────────────────────────────
+        //  6f. 背部（推进器/排气管）
+        // ──────────────────────────────────────────────
+        SYM(s => {
+            const pack = new THREE.Mesh(
+                new THREE.BoxGeometry(0.4, 0.6, 0.3),
+                M(0.4, { metalness: 0.6, clearcoat: 0.2 })
+            );
+            pack.position.set(s*0.5, 1.6, -0.7);
+            ROOT.add(pack);
+
+            // 排气管
+            const exhaust = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.1, 0.15, 0.3),
+                new THREE.MeshPhysicalMaterial({
+                    color: 0x556677, metalness: 0.8, roughness: 0.4,
+                })
+            );
+            exhaust.position.set(s*0.5, 1.3, -0.82);
+            exhaust.rotation.x = Math.PI/2;
+            ROOT.add(exhaust);
+
+            // 尾焰发光环
+            const flame = new THREE.Mesh(
+                new THREE.RingGeometry(0.12, 0.18, 12),
+                new THREE.MeshPhysicalMaterial({
+                    color: 0xff6644, emissive: 0xff4422,
+                    emissiveIntensity: 0.8, side: THREE.DoubleSide,
+                    transparent: true, opacity: 0.6,
+                })
+            );
+            flame.position.set(s*0.5, 1.3, -0.97);
+            ROOT.add(flame);
+        });
+
+        // ──────────────────────────────────────────────
+        //  6g. 额外装甲细节
+        // ──────────────────────────────────────────────
+        // 前轮眉
+        SYM(s => {
+            const fender = new THREE.Mesh(
+                new THREE.BoxGeometry(0.6, 0.12, 0.5),
+                M(0.65, { metalness: 0.7, clearcoat: 0.3 })
+            );
+            fender.position.set(s*0.48, -0.8, 0.45);
+            ROOT.add(fender);
+        });
+
+        S.add(ROOT);
+
+        // ══════════════════════════════════════════════
+        //  7. 粒子系统（环绕能量粒子）
+        // ══════════════════════════════════════════════
+        function mkParticles(N, sz, op, rMin, rMax) {
+            const p = new Float32Array(N*3), c = new Float32Array(N*3);
+            for (let i = 0; i < N; i++) {
+                const r = rMin + Math.random()*(rMax-rMin);
+                const th = Math.random()*Math.PI*2;
+                const ph = Math.acos(2*Math.random()-1);
+                p[i*3]=r*Math.sin(ph)*Math.cos(th);
+                p[i*3+1]=r*Math.cos(ph)*0.7+1.2;
+                p[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+                const g = GR(Math.random());
+                c[i*3]=g.r; c[i*3+1]=g.g; c[i*3+2]=g.b;
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+            return new THREE.Points(geo, new THREE.PointsMaterial({
+                size: sz, vertexColors: true, transparent: true, opacity: op,
+                blending: THREE.AdditiveBlending, sizeAttenuation: true,
+            }));
+        }
+
+        const PT = mkParticles(800, 0.035, 0.5, 3, 6);
+        const PT2 = mkParticles(150, 0.08, 0.25, 3.5, 7.5);
+        S.add(PT, PT2);
+
+        // ══════════════════════════════════════════════
+        //  8. 能量光环
+        // ══════════════════════════════════════════════
+        const ringMat1 = new THREE.MeshPhysicalMaterial({
+            color: 0x4488ff, emissive: 0x4488ff, emissiveIntensity: 0.3,
+            transparent: true, opacity: 0.1, side: THREE.DoubleSide,
+            metalness: 0.5, roughness: 0.3,
+        });
+        const ringA = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.015, 8, 64), ringMat1);
+        ringA.position.y = 1.8;
+        ringA.rotation.x = Math.PI/2.5;
+        S.add(ringA);
+
+        const ringMat2 = ringMat1.clone();
+        ringMat2.opacity = 0.07;
+        ringMat2.emissiveIntensity = 0.15;
+        ringMat2.color.set(0xff4466);
+        ringMat2.emissive.set(0xff4466);
+        const ringB = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.01, 8, 64), ringMat2);
+        ringB.position.y = 1.8;
+        ringB.rotation.x = -Math.PI/3;
+        ringB.rotation.z = 0.5;
+        S.add(ringB);
+
+        // ══════════════════════════════════════════════
+        //  9. 自适应
+        // ══════════════════════════════════════════════
+        addEventListener('resize', () => {
+            C.aspect = innerWidth/innerHeight;
+            C.updateProjectionMatrix();
+            R.setSize(innerWidth, innerHeight);
+            CP.setSize(innerWidth, innerHeight);
+        });
+
+        // ══════════════════════════════════════════════
+        //  10. 动画
+        // ══════════════════════════════════════════════
+        const CL = new THREE.Clock();
+
+        function animate() {
+            const t = CL.getElapsedTime();
+            CT.update();
+
+            PT.rotation.y = t * 0.015;
+            PT2.rotation.y = t * 0.01;
+            ringA.rotation.z = t * 0.15;
+            ringB.rotation.z = -t * 0.12 + 0.3;
+
+            // 手臂摆动 — 交替前后摆动（走路姿态）
+            armPivots.forEach((p, i) => {
+                const side = i === 0 ? 1 : -1;
+                p.rotation.x = Math.sin(t * 0.8 + side * 1.2) * 0.25;
+                p.rotation.z = side * (0.1 + Math.sin(t * 0.6 + side) * 0.06);
+            });
+
+            // 腿部摆动 — 与手臂相反（自然行走）
+            legPivots.forEach((p, i) => {
+                const side = i === 0 ? 1 : -1;
+                p.rotation.x = -Math.sin(t * 0.8 + side * 1.2) * 0.18;
+            });
+
+            // 膝盖弯曲
+            forePivots.forEach((p, i) => {
+                const side = i === 0 ? 1 : -1;
+                p.rotation.x = Math.abs(Math.sin(t * 0.8 + side * 1.2)) * 0.15;
+            });
+
+            // 车轮旋转
+            wheels.forEach(w => {
+                w.children.forEach(c => {
+                    if (c.isMesh && c.geometry.type === 'TorusGeometry') {
+                        c.rotation.z += 0.03;
+                    }
+                });
+            });
+
+            // 核心脉冲
+            const p = 1 + Math.sin(t*1.8)*0.06;
+            core.scale.set(p, p, p);
+            coreMat.emissiveIntensity = 1.5 + Math.sin(t*2.5)*0.6;
+
+            // 肩灯呼吸
+            ROOT.children.forEach(child => {
+                if (child.material && child.material.emissive && 
+                    child.material.emissive.getHex() === 0x4488ff &&
+                    child.geometry.type === 'SphereGeometry') {
+                    child.material.emissiveIntensity = 0.8 + Math.sin(t*3 + child.position.x)*0.4;
+                }
+            });
+
+            // 尾焰闪烁
+            ROOT.children.forEach(child => {
+                if (child.material && child.material.emissive && 
+                    child.material.emissive.getHex() === 0xff4422) {
+                    child.material.opacity = 0.4 + Math.sin(t*5 + child.position.x)*0.2;
+                }
+            });
+
+            CP.render();
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
